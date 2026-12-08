@@ -534,3 +534,7 @@ body.theme-dark {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
   50% { box-shadow: 0 0 0 3px var(--interactive-accent); }
 }
+
+/* Time on projects */
+.wtl-projects-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.wtl-projects-modal { width: min(720px, 92vw); }

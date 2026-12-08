@@ -18,7 +18,8 @@ On first use, Full Calendar asks you to grant access. *Read events* and *Read pr
 
   ````
   ```time-log
-  show: hours        # full (default) | chart | hours | days | timeline | agenda | upcoming | tracker
+  show: hours        # full (default) | chart | hours | days | timeline | agenda | upcoming | tracker | projects
+  span: 6 months     # projects only: how far back, up to 1 year (default: 12 weeks)
   from: today        # agenda only: hide days before today
   group: Role        # what daily charts and the summary line split by (default: area); none = plain
   detail: Role       # grouping for the folded breakdown in show: full (default: the full log's choice)
@@ -55,7 +56,7 @@ Estimates are also **learned**: when you finish a task, the hours logged on it a
 
 **Rewording a task** keeps everything attached to it (its blocks, estimate, ✕s, "no plan needed"), and so does renaming its note. If blocks were attached under wording a note no longer has, the task's details offer them back: *Was it… "old wording" (3 blocks) · Move them here*.
 
-**Needs a plan**: any task scheduled (⏳) or due (📅) in the next two weeks, or overdue, with no hours logged or booked for it (or, with an estimate, not enough). These are listed first in red, counted in the status bar, and once a day a notice lists them. Big or small isn't asked up front. For small ones, the bell-off icon says *no plan needed* and the task stops being flagged (undo under Settings → *No plan needed*). Booking time also clears it. For fewer flags, Settings → *What needs a plan* → *Only 📅 deadlines* flags just deadlines, plus tasks you've already logged time on.
+**Needs a plan**: any task scheduled (⏳) or due (📅) in the next two weeks, or overdue, with no hours logged or booked for it (or, with an estimate, not enough). These are listed first in red, counted in the status bar, and once a day a notice lists them. Big or small isn't asked up front. For small ones, the bell-off icon says *no plan needed* and the task stops being flagged (undo under Settings → *No plan needed*). To say so when you create the task, put `#noplan` anywhere on its line; it works from any quick capture and never counts as a category. *Needs a plan after all* in the task's details takes it off again. Booking time also clears it. For fewer flags, Settings → *What needs a plan* → *Only 📅 deadlines* flags just deadlines.
 
 ## Automatic
 
@@ -107,6 +108,12 @@ Role: postdoc (uist2026, chi2026), faculty (teaching), student (phd)
 Tags in parentheses also count toward that value, and nested tags (`#phd/thesis`) match their parent. Within one grouping each block counts once, so hours add up to the week's total.
 
 The plain **Tag** view counts a block under every tag it has, so its column can add up to more than the week's total. Totals, groupings and the CSV (one row per block) never double count.
+
+## Time on projects
+
+*Projects* in the full log, the command *Show time on projects*, or `show: projects` in a note: hours spent on each project over the last 4 weeks, 12 weeks, 6 months or year, and how much of that was this week. Click a project for its tasks. Projects are found by themselves from tags that start with `project_` (`#project_chi2026` is the project *chi2026*; `#project_chi2026/writing` counts towards it). To use other tags, define a *Project* grouping instead (see *Tag groupings*). You can switch to any other grouping.
+
+It counts calendar blocks that are over, labelled as in the weekly log, and says how many hours are guesses you haven't reviewed. "Not task work" and tracked activities are left out. It's read from the calendar every time, so moving or deleting an old event changes the total. Full Calendar loads Google events a year back, so totals can't go further than that.
 
 ## Files
 
