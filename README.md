@@ -54,6 +54,8 @@ If dragging isn't handy, **click the task** and search under *Add a block*: any 
 
 Estimates are also **learned**: when you finish a task, the hours logged on it are kept (in the data file, for good). A task with no estimate whose wording is like finished ones ("Meta-reviews HRI2027" after "Meta-reviews CHI26" and "Metareviews UIST") shows a grey `~5h?`; its details say which tasks that comes from, and *Use 5h* takes it. A shared tag helps a match but isn't enough alone. It only learns from time on the calendar matched to the task.
 
+**Deleting a task**: *Delete…* in its details, or *Delete task…* in its move menu (» on its line, or right-click a task this plugin added to Full Calendar). It asks first, and shows any lines indented under the task, which go with it. Calendar blocks stay, and so do the hours you've labelled with it.
+
 **Rewording a task** keeps everything attached to it (its blocks, estimate, ✕s, "no plan needed"), and so does renaming its note. If blocks were attached under wording a note no longer has, the task's details offer them back: *Was it… "old wording" (3 blocks) · Move them here*.
 
 **Needs a plan**: any task scheduled (⏳) or due (📅) in the next two weeks, or overdue, with no hours logged or booked for it (or, with an estimate, not enough). These are listed first in red, counted in the status bar, and once a day a notice lists them. Big or small isn't asked up front. For small ones, the bell-off icon says *no plan needed* and the task stops being flagged (undo under Settings → *No plan needed*). To say so when you create the task, put `#noplan` anywhere on its line; it works from any quick capture and never counts as a category. *Needs a plan after all* in the task's details takes it off again. Booking time also clears it. For fewer flags, Settings → *What needs a plan* → *Only 📅 deadlines* flags just deadlines.
@@ -111,7 +113,7 @@ The plain **Tag** view counts a block under every tag it has, so its column can 
 
 ## Time on projects
 
-*Projects* in the full log, the command *Show time on projects*, or `show: projects` in a note: hours spent on each project over the last 4 weeks, 12 weeks, 6 months or year, and how much of that was this week. Click a project for its tasks. Projects are found by themselves from tags that start with `project_` (`#project_chi2026` is the project *chi2026*; `#project_chi2026/writing` counts towards it). To use other tags, define a *Project* grouping instead (see *Tag groupings*). You can switch to any other grouping.
+*Projects* at the top of Coming up or in the full log, the command *Show time on projects*, or `show: projects` in a note: hours spent on each project over the last 4 weeks, 12 weeks, 6 months or year, and how much of that was this week. Click a project for its tasks. Projects are found by themselves from tags that start with `project_` (`#project_chi2026` is the project *chi2026*; `#project_chi2026/writing` counts towards it). To use other tags, define a *Project* grouping instead (see *Tag groupings*). You can switch to any other grouping.
 
 **Targets.** *Set a target* gives a project a weekly pace, a total to reach, or both. A pace suits open-ended work like research: under the project's bar you see `5 of 8 h this week · averaging 6.2 h over the last 4 weeks` (the 4 full weeks before this one). A total, optionally with a date, suits work with a known size: `45 of 120 h (38%) · 75 h to go · 6.3 h a week until Mar 1`; click either line to change it. Totals count every hour in the last year, whatever range is shown.
 

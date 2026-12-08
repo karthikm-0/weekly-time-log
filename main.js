@@ -1821,6 +1821,9 @@ function renderUpcoming(el, plugin, data, state, { redraw, refresh = null }) {
     if (i) summary.appendText(' · ');
     summary.createSpan({ cls, text: `${n} ${label}` });
   });
+  const projects = head.createEl('button', { cls: 'wtl-up-projects', text: 'Projects' });
+  projects.setAttr('aria-label', 'Time on each project, targets, and blocks with no project');
+  projects.onclick = () => new ProjectsModal(plugin.app, plugin).open();
   if (refresh) {
     const b = head.createSpan({ cls: 'clickable-icon wtl-up-refresh', attr: { 'aria-label': 'Refresh' } });
     setIcon(b, 'refresh-cw');
@@ -1909,7 +1912,47 @@ function renderHorizon(root, data, state, redraw) {
   }
 }
 
-/** Days a task can be moved to, as a menu at the mouse. */
+/** How many lines a list item takes up from line `i`: its own, and those indented under it. */
+function itemLength(lines, i) {
+  const indent = l => l.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+  const own = indent(lines[i]);
+  let end = i + 1;
+  for (let j = end; j < lines.length; j++) {
+    if (!lines[j].trim()) continue; // a blank line belongs only if more of the item follows
+    if (indent(lines[j]) <= own) break;
+    end = j + 1;
+  }
+  return end - i;
+}
+
+/** Asks before deleting a task. `under`: the lines indented under it, which go too. */
+class DeleteTaskModal extends Modal {
+  constructor(app, task, under, onDelete) {
+    super(app);
+    Object.assign(this, { task, under, onDelete });
+  }
+
+  onOpen() {
+    const el = this.contentEl;
+    this.titleEl.setText('Delete this task?');
+    el.createEl('p', { text: `"${this.task.desc}" will be removed from ${this.task.path.replace(/\.md$/, '')}.` });
+    const under = this.under.filter(l => l.trim());
+    if (under.length) {
+      el.createEl('p', { text: `So will the ${plural(under.length, 'line')} indented under it:` });
+      el.createEl('pre', { cls: 'wtl-delete-under', text: under.slice(0, 8).join('\n') + (under.length > 8 ? `\n… and ${under.length - 8} more` : '') });
+    }
+    el.createEl('p', { cls: 'wtl-muted', text: 'Your calendar isn\'t touched: blocks booked for it stay there, and blocks you\'ve labelled with it keep that label.' });
+    const btns = el.createDiv({ cls: 'wtl-review-buttons wtl-track-buttons' });
+    btns.createEl('button', { text: 'Cancel' }).onclick = () => this.close();
+    btns.createEl('button', { cls: 'mod-warning', text: 'Delete' }).onclick = () => { this.close(); this.onDelete(); };
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** Days a task can be moved to (and deleting it), as a menu at the mouse. */
 function moveMenu(plugin, it, data, e) {
   const t = it.task;
   const menu = new Menu();
@@ -1927,6 +1970,8 @@ function moveMenu(plugin, it, data, e) {
     menu.addSeparator();
     menu.addItem(i => i.setTitle('Remove date').onClick(() => plugin.setTaskDate(t, '')));
   }
+  menu.addSeparator();
+  menu.addItem(i => i.setTitle('Delete task…').setIcon('trash-2').onClick(() => plugin.deleteTask(t)));
   menu.showAtMouseEvent(e);
 }
 
@@ -2201,6 +2246,7 @@ function taskDetails(list, plugin, it, data, state) {
   act('Done', () => plugin.completeTask(t));
   if (it.unplanned) act('No plan needed', () => plugin.setNoPlanNeeded(t, true));
   else if (t.noPlan || (plugin.settings.noPlanNeeded || {})[t.key]) act('Needs a plan after all', () => plugin.setNoPlanNeeded(t, false));
+  act('Delete…', () => plugin.deleteTask(t));
 }
 
 /** Meetings in the next week with open actions from earlier meetings with the same people (Meeting Log). */
@@ -3595,6 +3641,32 @@ module.exports = class WeeklyTimeLogPlugin extends Plugin {
     return this.editTask(task, line => (api && api.executeToggleTaskDoneCommand
       ? api.executeToggleTaskDoneCommand(line, task.path).replace(/\n$/, '') // a recurring task adds its next line
       :`${line.replace(/\[.\]/, '[x]').replace(/\s*$/, '')} ✅ ${moment().format('YYYY-MM-DD')}`), 'tick');
+  }
+
+  /** Deletes a task from its note, with anything indented under it, after asking. */
+  async deleteTask(task) {
+    const file = this.app.vault.getAbstractFileByPath(task.path);
+    if (!(file instanceof TFile)) return;
+    const changed = () => new Notice('That task has changed since it was listed; open its note to delete it.');
+    const find = data => {
+      const lines = data.split('\n');
+      const at = lineOf(lines, task);
+      return at < 0 ? null : { lines, at, item: lines.slice(at, at + itemLength(lines, at)) };
+    };
+    const shown = find(await this.app.vault.read(file));
+    if (!shown) return changed();
+    new DeleteTaskModal(this.app, task, shown.item.slice(1), async () => {
+      let done = false;
+      await this.app.vault.process(file, data => {
+        const now = find(data);
+        // Only ever delete exactly what was shown.
+        if (!now || now.item.join('\n') !== shown.item.join('\n')) return data;
+        now.lines.splice(now.at, now.item.length);
+        done = true;
+        return now.lines.join('\n');
+      });
+      if (done) new Notice(`Deleted "${task.desc}".`); else changed();
+    }).open();
   }
 
   /** Moves a task to `iso` ('' removes its date). */

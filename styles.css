@@ -547,3 +547,6 @@ body.theme-dark {
 .wtl-sort-main { min-width: 0; overflow-wrap: anywhere; }
 .wtl-sort-sub { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .wtl-sort-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.wtl-delete-under { max-height: 12em; overflow: auto; white-space: pre-wrap; font-size: var(--font-ui-smaller); }
+.wtl-up-projects { flex: none; margin-left: auto; height: auto; padding: 2px 10px; font-size: var(--font-ui-smaller); }
+.wtl-up-projects + .wtl-up-refresh { margin-left: 0; }
