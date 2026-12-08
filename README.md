@@ -50,7 +50,7 @@ A label by the cursor says which it will be.
 
 If dragging isn't handy, **click the task** and search under *Add a block*: any block from the last 8 weeks or coming up can be added (*now: …* says if it's counted for another task; adding it moves it). Blocks also count by themselves when their title shares words or tags with the task, and so does a time on the task's own line (Full Calendar writes one if you drag the task's own box into a time slot, e.g. `10:00 - 11:30 Write intro ⏳ 2026-11-02`).
 
-**Is it enough? Estimates.** Click a task and type how long it needs in all under *Needs* (`6`, `1.5`, `6h`, `90m`). Its line then shows done and booked against that, `5/6h`, with **short 1h** in red when it doesn't add up. Booked time counts up to the deadline (📅, else ⏳); blocks booked after it are listed under *After due* and don't count. With an estimate, *Needs a plan* means "short before its deadline" rather than "nothing booked". To plan several deadlines, go through them in date order and make each one stop being short.
+**Is it enough? Estimates.** Click a task and type how long it needs in all under *Needs* (`6`, `1.5`, `6h`, `90m`). Or put it on the task when you create it: `#est_3h`, `#est_90m`, `#est_1h30` (never counted as a category; changing the number in the details replaces it). Its line then shows done and booked against that, `5/6h`, with **short 1h** in red when it doesn't add up. Booked time counts up to the deadline (📅, else ⏳); blocks booked after it are listed under *After due* and don't count. With an estimate, *Needs a plan* means "short before its deadline" rather than "nothing booked". To plan several deadlines, go through them in date order and make each one stop being short.
 
 Estimates are also **learned**: when you finish a task, the hours logged on it are kept (in the data file, for good). A task with no estimate whose wording is like finished ones ("Meta-reviews HRI2027" after "Meta-reviews CHI26" and "Metareviews UIST") shows a grey `~5h?`; its details say which tasks that comes from, and *Use 5h* takes it. A shared tag helps a match but isn't enough alone. It only learns from time on the calendar matched to the task.
 
@@ -112,6 +112,10 @@ The plain **Tag** view counts a block under every tag it has, so its column can 
 ## Time on projects
 
 *Projects* in the full log, the command *Show time on projects*, or `show: projects` in a note: hours spent on each project over the last 4 weeks, 12 weeks, 6 months or year, and how much of that was this week. Click a project for its tasks. Projects are found by themselves from tags that start with `project_` (`#project_chi2026` is the project *chi2026*; `#project_chi2026/writing` counts towards it). To use other tags, define a *Project* grouping instead (see *Tag groupings*). You can switch to any other grouping.
+
+**Targets.** *Set a target* gives a project a weekly pace, a total to reach, or both. A pace suits open-ended work like research: under the project's bar you see `5 of 8 h this week · averaging 6.2 h over the last 4 weeks` (the 4 full weeks before this one). A total, optionally with a date, suits work with a known size: `45 of 120 h (38%) · 75 h to go · 6.3 h a week until Mar 1`; click either line to change it. Totals count every hour in the last year, whatever range is shown.
+
+**Sort the rest.** Under *No project*, *Sort N blocks* lists the blocks that have none, with the same titles on one line. Pick a project and they're all labelled with it (tasks and tags they already had are kept); *Undo* puts them back.
 
 It counts calendar blocks that are over, labelled as in the weekly log, and says how many hours are guesses you haven't reviewed. "Not task work" and tracked activities are left out. It's read from the calendar every time, so moving or deleting an old event changes the total. Full Calendar loads Google events a year back, so totals can't go further than that.
 

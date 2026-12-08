@@ -538,3 +538,12 @@ body.theme-dark {
 /* Time on projects */
 .wtl-projects-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .wtl-projects-modal { width: min(720px, 92vw); }
+.wtl-projects-under { margin: 0 0 6px 22px; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.wtl-projects-under.is-target { cursor: pointer; }
+.wtl-projects-under.is-target:hover { text-decoration: underline; }
+.wtl-projects-under.is-late { color: var(--text-error); }
+.wtl-sort-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.wtl-sort-row.is-done .wtl-sort-main { opacity: 0.5; }
+.wtl-sort-main { min-width: 0; overflow-wrap: anywhere; }
+.wtl-sort-sub { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.wtl-sort-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }

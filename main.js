@@ -68,6 +68,7 @@ const DEFAULTS = {
   planRule: 'dated',       // what needs a plan: 'dated' (anything in the next 2 weeks) | 'due' (📅 deadlines)
   noPlanNeeded: {},        // task key -> day you said it doesn't need time booked
   estimates: {},           // task key -> hours you think it needs in all
+  targets: {},             // grouping id -> { value: { weekly, hours, by } }: hours a week, and/or in all, for a project
   actuals: {},             // task key -> { desc, tags, hours, done }: what finished tasks took (for suggestions)
   notFor: {},              // blockKey -> task keys you said the block isn't for (never guessed again)
   lastPlanNag: null,       // ISO date of the last "needs a plan" notice
@@ -87,7 +88,10 @@ const TASK_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\[(.)\]\s+(.*)$/;
 const SIGNIFIER = /[⏳📅🛫✅➕❌🔁🆔⛔🏁🔺⏫🔼🔽⏬]/u;
 const TAG = /(^|\s)#([\p{L}\p{N}_/-]+)/gu;
 const NO_PLAN_TAG = 'noplan'; // #noplan on a task: no plan needed. Never a category.
-const isNoPlanTag = t => t.toLowerCase() === NO_PLAN_TAG;
+// #est_3h, #est_90m, #est_1h30 on a task: its estimate. (#est_1.5h isn't a whole tag to Obsidian, but reads fine here.)
+const EST_TAG = /(^|\s)#est[_/-](\d[\dhm.]*)(?=\s|$)/gi;
+/** Tags that say something about planning a task, not what it's about. */
+const isPlanTag = t => t.toLowerCase() === NO_PLAN_TAG || /^est[_/-]\d/i.test(t);
 const DAY_PLANNER_TIME = /^(\d{1,2}:\d{2})\s*(?:-\s*(\d{1,2}:\d{2})\s*)?/;
 // Full Calendar's other way of writing a time on a task: "Task (10:00-11:30)".
 const TASK_TIME = /\s*\((\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?)(?:-(\d{1,2}:\d{2}(?:\s*[AaPp][Mm])?))?\)/;
@@ -124,6 +128,11 @@ function withoutNoPlan(line) {
   return line.replace(new RegExp(`\\s+#${NO_PLAN_TAG}(?![\\p{L}\\p{N}_/-])`, 'giu'), '');
 }
 
+/** A task line without its #est_…. */
+function withoutEstimate(line) {
+  return line.replace(EST_TAG, '');
+}
+
 function parseTask(line, path, lineNo) {
   const m = line.match(TASK_LINE);
   if (!m) return null;
@@ -132,7 +141,9 @@ function parseTask(line, path, lineNo) {
   if (status === '-') return null; // cancelled
   const cut = body.search(SIGNIFIER);
   const tags = findTags(body);
+  const est = [...body.matchAll(EST_TAG)][0];
   const desc = (cut >= 0 ? body.slice(0, cut) : body)
+    .replace(EST_TAG, ' ')
     .replace(TAG, ' ')
     .replace(DAY_PLANNER_TIME, '')
     .replace(TASK_TIME, ' ')
@@ -146,8 +157,9 @@ function parseTask(line, path, lineNo) {
     desc,
     priority: priorityOf(body),
     time: taskTime(body),
-    tags: tags.filter(t => !isNoPlanTag(t)),
-    noPlan: tags.some(isNoPlanTag),
+    tags: tags.filter(t => !isPlanTag(t)),
+    noPlan: tags.some(t => t.toLowerCase() === NO_PLAN_TAG),
+    estimate: est ? parseHours(est[2]) : null,
     done: status === 'x' || status === 'X',
     scheduled: dateAfter(body, '⏳'),
     due: dateAfter(body, '📅'),
@@ -351,6 +363,23 @@ function makeChoice(tasks, tags) {
   return { kind: 'mix', tasks, tags };
 }
 
+/** A confirmed label as it's saved in `annotations`. */
+function labelEntry(block, choice) {
+  const parts = choiceParts(choice);
+  return {
+    kind: choice.kind,
+    task: choice.kind === 'task' ? choice.task.key : undefined,
+    taskDesc: choice.kind === 'task' ? choice.task.desc : undefined,
+    taskPath: choice.kind === 'task' ? choice.task.path : undefined,
+    tasks: choice.kind === 'mix' ? parts.tasks.map(t => ({ key: t.key, desc: t.desc, path: t.path, tags: t.tags })) : undefined,
+    extraTags: choice.kind === 'mix' ? parts.tags : undefined,
+    // All tags involved, for learning and grouping.
+    tags: [...new Set([...parts.tasks.flatMap(t => t.tags), ...parts.tags])],
+    title: block.title,
+    date: block.date,
+  };
+}
+
 function hashes(tags) {
   return tags.map(t => '#' + t).join(' ');
 }
@@ -418,7 +447,7 @@ function patternValues(tags, pattern) {
     const m = t.match(pattern);
     if (!m) continue;
     const name = m[1].toLowerCase();
-    if (!out.has(name)) out.set(name, { name, aliases: [] });
+    if (!out.has(name)) out.set(name, { name, tag: m[0], aliases: [] });
     out.get(name).aliases.push(t);
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -525,9 +554,9 @@ function buildTree(blocks, dim) {
 /**
  * Horizontal bars with expandable children. Child bars share the parent scale,
  * so a task's bar shows its share of the group. `value(row)`: more text after a
- * group's hours.
+ * group's hours. `under(list, row)`: may add a line below a group.
  */
-function renderTree(container, rows, { isOpen, toggle, tip, openTask, color = null, value = null }) {
+function renderTree(container, rows, { isOpen, toggle, tip, openTask, color = null, value = null, under = null }) {
   const max = Math.max(...rows.map(r => r.hours), 0.0001);
   const list = container.createDiv({ cls: 'wtl-hbars' });
   const bar = (row, r, cls) => {
@@ -551,11 +580,13 @@ function renderTree(container, rows, { isOpen, toggle, tip, openTask, color = nu
     if (!kids.length) {
       row.createSpan({ cls: 'wtl-caret is-empty' });
       bar(row, r, '');
+      if (under) under(list, r);
       continue;
     }
     row.addClass('is-group');
     const caret = row.createSpan({ cls: 'wtl-caret', text: '▸' });
     bar(row, r, '');
+    if (under) under(list, r);
     const box = list.createDiv({ cls: 'wtl-tree-children' });
     for (const c of kids) {
       const crow = box.createDiv({ cls: 'wtl-hbar-row is-child' });
@@ -1000,6 +1031,48 @@ function parseSpan(text) {
   return Math.min(52, Math.max(1, Math.round(Number(m[1]) * per)));
 }
 
+/** Every value of a grouping you could pick: { name, tag }, `tag` being what puts a block in it. */
+function groupChoices(group, tags) {
+  return group.pattern ? patternValues(tags, group.pattern) : group.values.map(v => ({ name: v.name, tag: v.name }));
+}
+
+/** Where `spent` hours stand against a target { hours, by }: in words, and whether it's past its date and short. */
+function targetStatus(spent, target, today) {
+  const left = target.hours - spent;
+  const bits = [`${fmtHours1(spent)} of ${fmtHours1(target.hours)} h (${Math.round((spent / target.hours) * 100)}%)`];
+  let late = false;
+  if (left <= 0) {
+    bits.push('target reached');
+  } else {
+    bits.push(`${fmtHours1(left)} h to go`);
+    if (target.by) {
+      const days = moment(target.by).diff(moment(today), 'days') + 1; // the last day counts
+      const by = moment(target.by).format('MMM D');
+      late = days <= 0;
+      bits.push(late ? `was due ${by}` : days <= 7 ? `by ${by}` : `${fmtHours1(left / (days / 7))} h a week until ${by}`);
+    }
+  }
+  return { text: bits.join(' · '), late };
+}
+
+/** This week against a weekly pace, and the average of the 4 full weeks before it. */
+function paceStatus(thisWeek, last4, weekly) {
+  return `${fmtHours1(thisWeek)} of ${fmtHours1(weekly)} h this week · averaging ${fmtHours1(last4 / 4)} h over the last 4 weeks`;
+}
+
+/** Blocks to sort, alike ones together (same title, same label): [{ title, label, guess, blocks, hours }], most hours first. */
+function sortGroups(blocks) {
+  const out = new Map();
+  for (const b of blocks) {
+    const k = `${b.title.toLowerCase()}|${b.status}|${choiceValue(b.choice)}`;
+    if (!out.has(k)) out.set(k, { title: b.title, label: b.choice ? choiceLabel(b.choice) : '', guess: b.status === 'suggested', blocks: [], hours: 0 });
+    const g = out.get(k);
+    g.blocks.push(b);
+    g.hours += b.hours;
+  }
+  return [...out.values()].sort((a, b) => b.hours - a.hours);
+}
+
 /** Hours spent per project over many weeks. `state`: { weeks, dim, expanded }, kept between redraws. */
 async function renderProjects(el, plugin, state) {
   const run = (state.run = (state.run || 0) + 1);
@@ -1008,7 +1081,7 @@ async function renderProjects(el, plugin, state) {
   if (!el.childElementCount) el.createDiv({ cls: 'wtl-muted', text: 'Adding up your calendar…' });
   let data;
   try {
-    data = await plugin.buildHistory(state.weeks);
+    data = await plugin.buildHistory(52); // all of it: targets count every hour, whatever range is shown
   } catch (e) {
     if (run !== state.run) return;
     el.empty();
@@ -1019,6 +1092,11 @@ async function renderProjects(el, plugin, state) {
   const draw = () => {
     el.empty();
     const dim = projectDimension(plugin.settings, state.dim);
+    const start = data.thisWeek.clone().subtract((state.weeks - 1) * 7, 'days');
+    const blocks = data.blocks.filter(b => !b.start.isBefore(start));
+    const choices = dim.group
+      ? groupChoices(dim.group, new Set([...plugin.collectVaultTags().keys(), ...data.blocks.flatMap(b => b.tags)]))
+      : [];
     const head = el.createDiv({ cls: 'wtl-projects-head' });
     const seg = (items, active, pick) => {
       const s = head.createDiv({ cls: 'wtl-seg' });
@@ -1026,26 +1104,40 @@ async function renderProjects(el, plugin, state) {
         s.createEl('button', { text: label, cls: id === active ? 'is-active' : '' }).onclick = () => pick(id);
       }
     };
-    seg(HISTORY_RANGES, state.weeks, w => { state.weeks = w; again(); });
+    seg(HISTORY_RANGES, state.weeks, w => { state.weeks = w; draw(); });
     seg(historyDimensions(plugin.settings).map(d => [d.id, d.label]), dim.id, id => { state.dim = id; draw(); });
-    if (!data.blocks.length) {
-      el.createDiv({ cls: 'wtl-muted', text: plugin.calendarSettled() ? 'No task time in these weeks.' : 'Waiting for your calendar to load…' });
+    const editTarget = name => new TargetModal(plugin.app, plugin, dim, choices, name, draw).open();
+    if (choices.length) head.createEl('button', { text: 'Set a target' }).onclick = () => editTarget(null);
+    if (!data.blocks.length && !plugin.calendarSettled()) {
+      el.createDiv({ cls: 'wtl-muted', text: 'Waiting for your calendar to load…' });
       return;
     }
-    const guessed = sumHours(data.blocks.filter(b => b.status === 'suggested'));
+    const guessed = sumHours(blocks.filter(b => b.status === 'suggested'));
     el.createDiv({
       cls: 'wtl-muted',
-      text: `${fmtHours1(sumHours(data.blocks))} h since ${data.start.format('MMM D, YYYY')}`
+      text: !blocks.length ? 'No task time in these weeks.' : `${fmtHours1(sumHours(blocks))} h since ${start.format('MMM D, YYYY')}`
         + (guessed ? `, ${fmtHours1(guessed)} h of it guessed, not reviewed` : '')
         + (dim.id === 'tag' ? '. A block counts under each of its tags.' : ''),
     });
-    if (dim.group && !data.blocks.some(b => tagValue(b.tags, dim.group))) {
+    if (dim.group && blocks.length && !blocks.some(b => tagValue(b.tags, dim.group))) {
       el.createDiv({ cls: 'wtl-muted', text: dim.group.pattern
         ? 'Nothing here has a project yet. Tag tasks or blocks #project_name, or list other tags in settings under Tag groupings.'
         : `Nothing here has a tag listed under ${dim.label} in settings.` });
     }
-    const week = new Map(buildTree(data.blocks.filter(b => !b.start.isBefore(data.thisWeek)), dim).map(r => [r.key, r.hours]));
-    renderTree(el, buildTree(data.blocks, dim), {
+    const hoursBy = bs => new Map(buildTree(bs, dim).map(r => [r.key, r.hours]));
+    const week = hoursBy(blocks.filter(b => !b.start.isBefore(data.thisWeek)));
+    const year = hoursBy(data.blocks);
+    const monthAgo = data.thisWeek.clone().subtract(28, 'days');
+    const last4 = hoursBy(data.blocks.filter(b => !b.start.isBefore(monthAgo) && b.start.isBefore(data.thisWeek)));
+    const targets = (dim.group && (plugin.settings.targets || {})[dim.id]) || {};
+    const rows = buildTree(blocks, dim);
+    // A project with a target is listed even with no time in these weeks.
+    const idle = Object.keys(targets).filter(k => !rows.some(r => r.key === k))
+      .map(k => ({ key: k, label: k, hours: 0, n: 0, unconfirmed: 0, children: [] }));
+    const firstMuted = rows.findIndex(r => r.muted);
+    rows.splice(firstMuted < 0 ? rows.length : firstMuted, 0, ...idle);
+    const today = moment().format('YYYY-MM-DD');
+    renderTree(el, rows, {
       isOpen: k => state.expanded.has(`${dim.id}|${k}`),
       toggle: k => {
         const key = `${dim.id}|${k}`;
@@ -1055,6 +1147,32 @@ async function renderProjects(el, plugin, state) {
       openTask: t => { if (state.onOpenTask) state.onOpenTask(); plugin.openTask(t); },
       color: dim.group ? plugin.colorsFor(data, dim) : null,
       value: r => (week.get(r.key) ? ` · ${fmtHours1(week.get(r.key))} this week` : ''),
+      under: (list, r) => {
+        if (!dim.group) return;
+        if (r.muted) {
+          if (!choices.length) return;
+          const loose = blocks.filter(b => !tagValue(b.tags, dim.group));
+          list.createDiv({ cls: 'wtl-projects-under' })
+            .createEl('button', { text: `Sort ${plural(loose.length, 'block')}` }).onclick = () =>
+              new SortModal(plugin.app, plugin, dim, choices, loose, again).open();
+          return;
+        }
+        const target = targets[r.key];
+        if (!target) return;
+        const line = (text, tip, late) => {
+          const l = list.createDiv({ cls: 'wtl-projects-under is-target' + (late ? ' is-late' : ''), text });
+          l.setAttr('aria-label', `${tip} Click to change the target.`);
+          l.onclick = () => editTarget(r.key);
+        };
+        if (target.weekly) {
+          line(paceStatus(week.get(r.key) || 0, last4.get(r.key) || 0, target.weekly),
+            'Counts blocks that are over. The average is of the 4 full weeks before this one.');
+        }
+        if (target.hours) {
+          const st = targetStatus(year.get(r.key) || 0, target, today);
+          line(st.text, 'Counts the last year, whatever range is shown.', st.late);
+        }
+      },
     });
   };
   draw();
@@ -1074,6 +1192,113 @@ class ProjectsModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
+  }
+}
+
+/** Hours a week for a project, and/or hours to reach in all and by when. `name`: the project, or null to pick one. */
+class TargetModal extends Modal {
+  constructor(app, plugin, dim, choices, name, onDone) {
+    super(app);
+    Object.assign(this, { plugin, dim, choices, name, onDone });
+  }
+
+  onOpen() {
+    const el = this.contentEl;
+    el.addClass('wtl-track-edit');
+    this.titleEl.setText(this.name ? `Target for ${this.name}` : 'Set a target');
+    const all = (this.plugin.settings.targets || {})[this.dim.id] || {};
+    const field = label => {
+      const row = el.createDiv({ cls: 'wtl-track-field' });
+      row.createSpan({ text: label });
+      return row;
+    };
+    let sel = null;
+    if (!this.name) {
+      sel = field(this.dim.label).createEl('select', { cls: 'dropdown' });
+      for (const c of this.choices) sel.createEl('option', { text: c.name, value: c.name });
+    }
+    const picked = () => this.name || sel.value;
+    const weekly = field('Hours a week').createEl('input', { type: 'text', attr: { placeholder: 'e.g. 8' } });
+    const hours = field('Hours in all (optional)').createEl('input', { type: 'text', attr: { placeholder: 'e.g. 120' } });
+    const by = field('By (optional)').createEl('input', { type: 'date' });
+    const fill = () => {
+      const t = all[picked()];
+      weekly.value = t && t.weekly ? String(t.weekly) : '';
+      hours.value = t && t.hours ? String(t.hours) : '';
+      by.value = (t && t.by) || '';
+    };
+    fill();
+    if (sel) sel.onchange = fill;
+    const err = el.createDiv({ cls: 'wtl-error' });
+    const btns = el.createDiv({ cls: 'wtl-review-buttons wtl-track-buttons' });
+    const save = async target => {
+      await this.plugin.setTarget(this.dim.id, picked(), target);
+      this.close();
+      this.onDone();
+    };
+    if (this.name && all[this.name]) btns.createEl('button', { cls: 'mod-warning', text: 'Remove' }).onclick = () => save(null);
+    btns.createEl('button', { cls: 'mod-cta', text: 'Save' }).onclick = () => {
+      const w = parseHours(weekly.value);
+      const h = parseHours(hours.value);
+      if ((weekly.value.trim() && !w) || (hours.value.trim() && !h)) return err.setText('Type hours as a number, like 8.');
+      if (!w && !h) return err.setText('Fill in hours a week, hours in all, or both.');
+      if (by.value && !h) return err.setText('A date needs hours in all to go with it.');
+      return save({ weekly: w, hours: h, by: by.value || null });
+    };
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** Blocks with no project, alike ones on one line: pick a project and they're all labelled. */
+class SortModal extends Modal {
+  constructor(app, plugin, dim, choices, blocks, onDone) {
+    super(app);
+    Object.assign(this, { plugin, dim, choices, blocks, onDone });
+  }
+
+  onOpen() {
+    const el = this.contentEl;
+    this.modalEl.addClass('wtl-projects-modal');
+    this.titleEl.setText(`Blocks with no ${this.dim.label.toLowerCase()}`);
+    el.createDiv({ cls: 'wtl-muted', text: 'Blocks with the same title and label are sorted together. Tasks and tags they already have are kept; a guessed one is confirmed along with your pick.' });
+    for (const g of sortGroups(this.blocks)) {
+      const row = el.createDiv({ cls: 'wtl-sort-row' });
+      const main = row.createDiv({ cls: 'wtl-sort-main' });
+      main.createDiv({ text: g.title });
+      main.createDiv({
+        cls: 'wtl-sort-sub',
+        text: [`${fmtHours1(g.hours)} h`, plural(g.blocks.length, 'block'), g.label && `${g.guess ? 'guessed: ' : ''}${g.label}`].filter(Boolean).join(' · '),
+      });
+      const side = row.createDiv({ cls: 'wtl-sort-side' });
+      const ask = () => {
+        side.empty();
+        row.removeClass('is-done');
+        const sel = side.createEl('select', { cls: 'dropdown' });
+        sel.createEl('option', { text: `${this.dim.label}…`, value: '' });
+        this.choices.forEach((c, i) => sel.createEl('option', { text: c.name, value: String(i) }));
+        sel.createEl('option', { text: 'Not task work', value: 'none' });
+        sel.onchange = async () => {
+          if (!sel.value) return;
+          sel.disabled = true;
+          const c = sel.value === 'none' ? null : this.choices[Number(sel.value)];
+          const undo = await this.plugin.sortBlocks(g.blocks, c && c.tag);
+          this.changed = true;
+          side.empty();
+          row.addClass('is-done');
+          side.createSpan({ text: `✓ ${c ? c.name : 'Not task work'}` });
+          side.createEl('button', { text: 'Undo' }).onclick = async () => { await undo(); ask(); };
+        };
+      };
+      ask();
+    }
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    if (this.changed) this.onDone();
   }
 }
 
@@ -2723,7 +2948,7 @@ module.exports = class WeeklyTimeLogPlugin extends Plugin {
       const date = taskDate(t);
       const it = { task: t, date, bucket: bucketOf(date, today, ws), hours: hours.get(t.key) || null };
       it.deadline = deadlineOf(t);
-      it.estimate = Number((s.estimates || {})[t.key]) || null;
+      it.estimate = t.estimate || Number((s.estimates || {})[t.key]) || null;
       if (it.estimate) {
         const h = it.hours || {};
         const short = it.estimate - (h.logged || 0) - (h.booked || 0);
@@ -2945,6 +3170,8 @@ module.exports = class WeeklyTimeLogPlugin extends Plugin {
     if (hours) s.estimates[task.key] = Math.round(hours * 100) / 100;
     else delete s.estimates[task.key];
     await this.saveSettings();
+    // What you set here replaces an #est_… on its line, so there's only ever one.
+    if (task.estimate) await this.editTask(task, withoutEstimate, 'change');
     this.refreshUpcoming(0);
   }
 
@@ -3586,7 +3813,7 @@ module.exports = class WeeklyTimeLogPlugin extends Plugin {
         for (const t of getAllTags(mc.getFileCache(f)) || []) bump(counts, t.replace(/^#/, ''), 1);
       }
     }
-    for (const t of [...counts.keys()]) if (isNoPlanTag(t)) counts.delete(t);
+    for (const t of [...counts.keys()]) if (isPlanTag(t)) counts.delete(t);
     return counts;
   }
 
@@ -3958,23 +4185,39 @@ module.exports = class WeeklyTimeLogPlugin extends Plugin {
     this.refreshBlocks();
   }
 
+  /** Sets the target { weekly, hours, by } for one value of a grouping (null removes it). */
+  async setTarget(dimId, value, target) {
+    const all = (this.settings.targets = { ...this.settings.targets });
+    all[dimId] = { ...all[dimId] };
+    if (target) all[dimId][value] = target; else delete all[dimId][value];
+    await this.saveSettings();
+    this.refreshBlocks();
+  }
+
+  /**
+   * Adds `tag` to the blocks' labels and confirms them, or marks them "not task work"
+   * (`tag` null). Returns a function that puts their labels back as they were.
+   */
+  async sortBlocks(blocks, tag) {
+    const before = blocks.map(b => [b.key, this.settings.annotations[b.key]]);
+    for (const b of blocks) {
+      const { tasks, tags } = choiceParts(b.choice);
+      this.settings.annotations[b.key] = labelEntry(b, tag ? makeChoice(tasks, [...new Set([...tags, tag])]) : { kind: 'none' });
+    }
+    await this.saveSettings();
+    this.refreshViews();
+    return async () => {
+      for (const [k, a] of before) if (a) this.settings.annotations[k] = a; else delete this.settings.annotations[k];
+      await this.saveSettings();
+      this.refreshViews();
+    };
+  }
+
   async annotate(report, block, choice) {
     if (!choice) {
       delete this.settings.annotations[block.key];
     } else {
-      const parts = choiceParts(choice);
-      this.settings.annotations[block.key] = {
-        kind: choice.kind,
-        task: choice.kind === 'task' ? choice.task.key : undefined,
-        taskDesc: choice.kind === 'task' ? choice.task.desc : undefined,
-        taskPath: choice.kind === 'task' ? choice.task.path : undefined,
-        tasks: choice.kind === 'mix' ? parts.tasks.map(t => ({ key: t.key, desc: t.desc, path: t.path, tags: t.tags })) : undefined,
-        extraTags: choice.kind === 'mix' ? parts.tags : undefined,
-        // All tags involved, for learning and grouping.
-        tags: [...new Set([...parts.tasks.flatMap(t => t.tags), ...parts.tags])],
-        title: block.title,
-        date: block.date,
-      };
+      this.settings.annotations[block.key] = labelEntry(block, choice);
     }
     await this.saveSettings();
     this.rescore(report);
@@ -5552,7 +5795,7 @@ class TimeLogSettings extends PluginSettingTab {
     new Setting(containerEl)
       .setName('What needs a plan')
       .setDesc('Tasks like this with no hours logged or booked are flagged until you put time in or say "no plan needed". ' +
-        'A task you gave an estimate (in its details) is flagged while what\'s done and booked before it\'s due falls short.')
+        'A task you gave an estimate (in its details, or #est_3h when you write it) is flagged while what\'s done and booked before it\'s due falls short.')
       .addDropdown(d => d
         .addOptions({
           dated: 'Anything scheduled or due in the next 2 weeks',
